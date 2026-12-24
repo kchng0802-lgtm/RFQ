@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
 <title>Street Brawlers</title>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
@@ -10,7 +10,12 @@
   body{display:flex;align-items:center;justify-content:center}
   #wrap{position:relative;width:min(100vw,calc(100vh*16/9));aspect-ratio:16/9}
   canvas{width:100%;height:100%;display:block;background:#000}
-  #touch{display:none;position:absolute;left:0;right:0;bottom:2%;padding:0 2%;justify-content:space-between;pointer-events:none}
+  #touch{display:none;position:fixed;left:0;right:0;bottom:0;padding:0 calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));justify-content:space-between;align-items:flex-end;pointer-events:none}
+  .pads #touch{display:flex}
+  @media (orientation:portrait){
+    .touch #wrap{margin-bottom:180px}
+    #touch{bottom:max(24px,calc(50% - 28.125vw - 90px))}
+  }
   .grp{display:grid;gap:8px;pointer-events:none}
   #dpad{grid-template-columns:repeat(3,52px);grid-template-rows:repeat(2,52px)}
   #acts{grid-template-columns:repeat(2,58px);grid-template-rows:repeat(2,58px)}
@@ -181,7 +186,7 @@ function isHeld(side,dir){
 }
 function pressAtk(side,act){
   const f=side?p2:p1;
-  if(G.phase!=='fight'||f.isAI)return;
+  if(G.phase!=='fight'||G.paused||f.isAI)return;
   f.buf[act]=8;
 }
 function menuAction(){
@@ -209,8 +214,7 @@ function onKey(code){
   }
   if(code==='KeyP'&&G.phase==='fight'){G.paused=!G.paused;return;}
   for(let s=0;s<2;s++)for(const a of ['punch','kick','special','super']){
-    if(MAP[s][a]===code)pressAtk(s,a);
-    else if(s===1&&G.mode==='1p'&&MAP[1][a]===code)pressAtk(0,a);
+    if(MAP[s][a]===code)pressAtk(G.mode==='1p'?0:s,a);
   }
 }
 addEventListener('keydown',e=>{
@@ -225,16 +229,27 @@ cv.addEventListener('pointerdown',e=>{
   ac();const[x,y]=canvasPt(e);
   if(G.phase==='menu'){
     for(let i=0;i<3;i++)if(Math.abs(y-(320+i*52))<24){G.sel=i;menuAction();return;}
-  }else if(G.phase==='matchEnd'){G.phase='menu';}
+  }else if(G.phase==='matchEnd'&&G.t>45){ // ignore leftover button mashing
+    if(Math.abs(y-370)<20)startMatch(G.mode);else G.phase='menu';
+  }
 });
 const isTouch=('ontouchstart' in window)||navigator.maxTouchPoints>0;
-if(isTouch)document.getElementById('touch').style.display='flex';
+if(isTouch)document.body.classList.add('touch');
 document.querySelectorAll('.tb').forEach(b=>{
   const h=b.dataset.h,a=b.dataset.a;
-  b.addEventListener('pointerdown',e=>{e.preventDefault();ac();b.classList.add('on');if(h)touchHeld[h]=1;if(a){if(G.phase==='fight')pressAtk(0,a);else if(G.phase==='menu')menuAction();else if(G.phase==='matchEnd')G.phase='menu';}});
+  b.addEventListener('pointerdown',e=>{e.preventDefault();ac();b.classList.add('on');if(h)touchHeld[h]=1;if(a)pressAtk(0,a);});
   const up=()=>{b.classList.remove('on');if(h)touchHeld[h]=0;};
   b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('pointerleave',up);
 });
+
+// on-screen buttons are only needed during a match; menus are tapped directly
+let padsOn=false;
+function syncPads(){
+  const on=isTouch&&G.phase!=='menu'&&G.phase!=='matchEnd';
+  if(on===padsOn)return;
+  padsOn=on;document.body.classList.toggle('pads',on);
+  if(!on){for(const k in touchHeld)touchHeld[k]=0;document.querySelectorAll('.tb.on').forEach(b=>b.classList.remove('on'));}
+}
 
 function getInput(side){
   const f=side?p2:p1;
@@ -648,8 +663,8 @@ function drawOverlay(){
     ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(0,0,W,H);
     txt(G.champ?G.champ.name+' WINS!':'DRAW GAME',W/2,200,38,'#ffd23f');
     txt('MATCH '+p1.wins+' - '+p2.wins,W/2,260,16,'#fff');
-    if(Math.floor(G.f/30)%2)txt('PRESS ENTER FOR MENU',W/2,330,14,'#fff');
-    txt('R = REMATCH',W/2,370,12,'#9fd0ff');
+    if(Math.floor(G.f/30)%2)txt(isTouch?'TAP FOR MENU':'PRESS ENTER FOR MENU',W/2,330,14,'#fff');
+    txt(isTouch?'TAP HERE FOR REMATCH':'R = REMATCH',W/2,370,12,'#9fd0ff');
   }
   if(G.paused){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(0,0,W,H);txt('PAUSED',W/2,H/2,40,'#fff');}
 }
@@ -667,6 +682,11 @@ function drawMenu(){
     if(on){ctx.fillStyle='rgba(255,210,63,.18)';ctx.fillRect(W/2-230,y-22,460,44);txt('▶',W/2-205,y,16,'#ffd23f');}
     txt(s,W/2,y,on?18:15,on?'#ffd23f':'#fff');
   });
+  if(isTouch){
+    txt('TAP A MODE TO START  ·  P PUNCH  ·  K KICK',W/2,H-56,11,'#cfd8ff');
+    txt('FB FIREBALL  ·  SP SUPER  ·  HOLD BACK TO BLOCK',W/2,H-32,11,'#9fb0d8');
+    return;
+  }
   txt('P1:  A/D MOVE · W JUMP · S CROUCH · F PUNCH · G KICK · H FIREBALL · T SUPER',W/2,H-62,8,'#cfd8ff');
   txt('P2:  ARROWS · J PUNCH · K KICK · L FIREBALL · I SUPER     (1P: ARROWS + JKLI WORK TOO)',W/2,H-44,8,'#cfd8ff');
   txt('HOLD BACK TO BLOCK (CROUCH vs LOW)  ·  FILL METER FOR SUPER  ·  P PAUSE  ·  M MUTE',W/2,H-26,8,'#9fb0d8');
@@ -687,8 +707,8 @@ function drawScene(){
 }
 function render(){
   ctx.save();
-  if(G.shake>0){const m=G.shakeMag*G.shake/10;ctx.translate(rand(-m,m),rand(-m,m));}
-  ctx.drawImage(BG,0,0);
+  ctx.drawImage(BG,0,0); // fills the edges that the shake below uncovers
+  if(G.shake>0){const m=G.shakeMag*G.shake/10;ctx.translate(rand(-m,m),rand(-m,m));ctx.drawImage(BG,0,0);}
   if(G.phase==='menu')drawMenu();
   else{drawScene();drawHUD();drawOverlay();}
   ctx.restore();
@@ -698,7 +718,7 @@ let last=performance.now(),acc=0;
 function frame(now){
   acc+=Math.min(100,now-last);last=now;
   while(acc>=1000/60){step();acc-=1000/60;}
-  render();requestAnimationFrame(frame);
+  syncPads();render();requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 if(document.fonts&&document.fonts.load)document.fonts.load('16px "Press Start 2P"').catch(()=>{});
